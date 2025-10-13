@@ -16,10 +16,13 @@ const clubRoutes = require("./routes/clubs");
 const electionRoutes = require("./routes/elections");
 const postRoutes = require("./routes/posts");
 const contactRoutes = require("./routes/contact");
+const clubAdminRoutes = require("./routes/clubAdmin");
+const clubManagementRoutes = require("./routes/clubManagement");
 
 // Import middleware
 const errorHandler = require("./middleware/errorHandler");
 const { createDefaultAdmin } = require("./utils/createAdmin");
+const { updateElectionStatuses } = require("./utils/electionTimer");
 
 const app = express();
 
@@ -73,6 +76,8 @@ app.use("/api/clubs", clubRoutes);
 app.use("/api/elections", electionRoutes);
 app.use("/api/posts", postRoutes);
 app.use("/api/contact", contactRoutes);
+app.use("/api/club-admin", clubAdminRoutes);
+app.use("/api/club-management", clubManagementRoutes);
 
 // 404 handler
 app.use("*", (req, res) => {
@@ -119,6 +124,15 @@ const connectDB = async (retries = 5, delay = 5000) => {
     } catch (adminError) {
       console.warn("⚠️ Admin creation warning:", adminError.message);
     }
+
+    // Set up election status update interval
+    setInterval(async () => {
+      try {
+        await updateElectionStatuses();
+      } catch (error) {
+        console.error('Error in scheduled election status update:', error);
+      }
+    }, 60000); // Update every minute
   } catch (error) {
     console.error(`❌ Database connection error (${retries} retries left):`, error.message);
     

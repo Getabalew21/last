@@ -95,6 +95,11 @@ const clubSchema = new mongoose.Schema({
       default: Date.now
     }
   }],
+  clubAdmin: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    required: false // Will be assigned by main admin
+  },
   leadership: {
     president: {
       type: mongoose.Schema.Types.ObjectId,

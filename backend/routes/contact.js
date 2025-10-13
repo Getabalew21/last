@@ -2,8 +2,22 @@ const express = require('express');
 const Contact = require('../models/Contact');
 const { protect, adminOnly } = require('../middleware/auth');
 const { validateContact } = require('../middleware/validation');
+const nodemailer = require('nodemailer');
 
 const router = express.Router();
+
+// Email configuration
+const createTransporter = () => {
+  return nodemailer.createTransporter({
+    host: 'smtp.gmail.com',
+    port: 587,
+    secure: false,
+    auth: {
+      user: 'getabalewamtataw11@gmail.com',
+      pass: process.env.EMAIL_PASSWORD || 'your_app_password_here'
+    }
+  });
+};
 
 // @desc    Submit contact message
 // @route   POST /api/contact
@@ -21,6 +35,35 @@ router.post('/', validateContact, async (req, res) => {
       ipAddress: req.ip,
       userAgent: req.get('User-Agent')
     });
+
+    // Send email notification to admin
+    try {
+      const transporter = createTransporter();
+      const mailOptions = {
+        from: 'getabalewamtataw11@gmail.com',
+        to: 'getabalewamtataw11@gmail.com',
+        subject: `New Contact Message: ${subject || 'No Subject'}`,
+        html: `
+          <h2>New Contact Message Received</h2>
+          <p><strong>Name:</strong> ${name}</p>
+          <p><strong>Email:</strong> ${email}</p>
+          <p><strong>Subject:</strong> ${subject || 'No Subject'}</p>
+          <p><strong>Category:</strong> ${category || 'general'}</p>
+          <p><strong>Message:</strong></p>
+          <div style="background-color: #f5f5f5; padding: 15px; border-left: 4px solid #007bff; margin: 10px 0;">
+            ${message.replace(/\n/g, '<br>')}
+          </div>
+          <p><strong>Submitted At:</strong> ${new Date().toLocaleString()}</p>
+          <p><strong>IP Address:</strong> ${req.ip}</p>
+          <br>
+          <p>Please log in to the admin panel to respond to this message.</p>
+        `
+      };
+      
+      await transporter.sendMail(mailOptions);
+    } catch (emailError) {
+      console.warn('Failed to send notification email to admin:', emailError.message);
+    }
 
     res.status(201).json({
       success: true,

@@ -55,11 +55,11 @@ const userSchema = new mongoose.Schema(
 			type: Boolean,
 			default: false, // Default value set to false, can be set to true for admin users
 		},
-		role: {
-			type: String,
-			enum: ["student", "admin"],
-			default: "student",
-		},
+	role: {
+		type: String,
+		enum: ["student", "admin", "club_admin"],
+		default: "student",
+	},
 		isLocked: {
 			type: Boolean,
 			default: false,
@@ -90,10 +90,25 @@ const userSchema = new mongoose.Schema(
 			type: String,
 			trim: true
 		},
-		address: {
-			type: String,
-			trim: true
-		}
+	address: {
+		type: String,
+		trim: true
+	},
+	assignedClub: {
+		type: mongoose.Schema.Types.ObjectId,
+		ref: 'Club',
+		sparse: true // Only for club_admin role
+	},
+	isClubAdmin: {
+		type: Boolean,
+		default: false
+	},
+	passwordResetToken: {
+		type: String
+	},
+	passwordResetExpires: {
+		type: Date
+	}
 	},
 	{
 		timestamps: true,

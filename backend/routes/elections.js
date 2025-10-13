@@ -3,6 +3,7 @@ const Election = require('../models/Election');
 const User = require('../models/User');
 const { protect, adminOnly, optionalAuth } = require('../middleware/auth');
 const { validateElection } = require('../middleware/validation');
+const { getElectionWithTimer, getAllElectionsWithTimer, validateElectionDates, updateElectionStatuses } = require('../utils/electionTimer');
 
 const router = express.Router();
 
@@ -33,34 +34,17 @@ router.get('/', optionalAuth, async (req, res) => {
       ];
     }
 
-    const elections = await Election.find(query)
-      .populate('createdBy', 'name email role')
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit);
-
-    const total = await Election.countDocuments(query);
-    const now = new Date();
-
-    // Update status and add canVote field
-    for (let election of elections) {
-      let needsUpdate = false;
-
-      if (election.startDate > now && election.status !== 'upcoming') {
-        election.status = 'upcoming';
-        needsUpdate = true;
-      } else if (election.startDate <= now && election.endDate > now && election.status !== 'active') {
-        election.status = 'active';
-        needsUpdate = true;
-      } else if (election.endDate <= now && election.status !== 'completed') {
-        election.status = 'completed';
-        needsUpdate = true;
-      }
-
-      if (needsUpdate) await election.save();
-
-      election.canVote = election.status === 'active'; // 👈 frontend flag
-    }
+    // Get elections with timer information
+    const allElections = await getAllElectionsWithTimer(query);
+    
+    // Apply pagination
+    const elections = allElections.slice(skip, skip + limit);
+    const total = allElections.length;
+    
+    // Add canVote field for frontend
+    elections.forEach(election => {
+      election.canVote = election.currentStatus === 'active';
+    });
 
     res.json({
       success: true,
@@ -84,9 +68,8 @@ router.get('/', optionalAuth, async (req, res) => {
 =========================== */
 router.get('/:id', optionalAuth, async (req, res) => {
   try {
-    const election = await Election.findById(req.params.id)
-      .populate('createdBy', 'name email role')
-      .populate('voters.user', 'name email studentId');
+    // Get election with timer information
+    const election = await getElectionWithTimer(req.params.id);
 
     if (!election) {
       return res.status(404).json({ success: false, message: 'Election not found' });
@@ -96,28 +79,12 @@ router.get('/:id', optionalAuth, async (req, res) => {
       return res.status(404).json({ success: false, message: 'Election not found' });
     }
 
-    const now = new Date();
-    let needsUpdate = false;
-
-    if (election.startDate > now && election.status !== 'upcoming') {
-      election.status = 'upcoming';
-      needsUpdate = true;
-    } else if (election.startDate <= now && election.endDate > now && election.status !== 'active') {
-      election.status = 'active';
-      needsUpdate = true;
-    } else if (election.endDate <= now && election.status !== 'completed') {
-      election.status = 'completed';
-      needsUpdate = true;
-    }
-
-    if (needsUpdate) await election.save();
-
     // Hide voters for non-admins
     if (!req.user || !req.user.isAdmin) {
       election.voters = election.voters.map(v => ({ votedAt: v.votedAt }));
     }
 
-    election.canVote = election.status === 'active'; // 👈 frontend flag
+    election.canVote = election.currentStatus === 'active'
 
     res.json({ success: true, election });
   } catch (error) {
@@ -135,16 +102,18 @@ router.post('/', protect, adminOnly, validateElection, async (req, res) => {
   try {
     const { title, description, startDate, endDate, candidates, electionType, rules, isPublic } = req.body;
 
+    // Validate election dates
+    const dateValidation = validateElectionDates(startDate, endDate);
+    if (!dateValidation.valid) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid election dates',
+        errors: dateValidation.errors
+      });
+    }
+
     const start = new Date(startDate);
     const end = new Date(endDate);
-    const now = new Date();
-
-    if (start < now) {
-      return res.status(400).json({ success: false, message: 'Start date cannot be in the past' });
-    }
-    if (end <= start) {
-      return res.status(400).json({ success: false, message: 'End date must be after start date' });
-    }
 
     const eligibleVoters = await User.countDocuments({ role: 'student', isActive: true });
 
@@ -363,6 +332,55 @@ router.get('/stats/overview', protect, adminOnly, async (req, res) => {
   } catch (error) {
     console.error('Get election stats error:', error);
     res.status(500).json({ success: false, message: 'Server error fetching election statistics' });
+  }
+});
+
+// @desc    Get election timer
+// @route   GET /api/elections/:id/timer
+// @access  Public
+router.get('/:id/timer', optionalAuth, async (req, res) => {
+  try {
+    const election = await getElectionWithTimer(req.params.id);
+
+    if (!election) {
+      return res.status(404).json({ success: false, message: 'Election not found' });
+    }
+
+    if ((!req.user || !req.user.isAdmin) && !election.isPublic) {
+      return res.status(404).json({ success: false, message: 'Election not found' });
+    }
+
+    res.json({
+      success: true,
+      timer: election.timer,
+      status: election.currentStatus,
+      canVote: election.currentStatus === 'active',
+      election: {
+        id: election._id,
+        title: election.title,
+        startDate: election.startDate,
+        endDate: election.endDate
+      }
+    });
+  } catch (error) {
+    console.error('Get election timer error:', error);
+    res.status(500).json({ success: false, message: 'Server error fetching election timer' });
+  }
+});
+
+// @desc    Update all election statuses
+// @route   POST /api/elections/update-statuses
+// @access  Private/Admin
+router.post('/update-statuses', protect, adminOnly, async (req, res) => {
+  try {
+    await updateElectionStatuses();
+    res.json({
+      success: true,
+      message: 'Election statuses updated successfully'
+    });
+  } catch (error) {
+    console.error('Update election statuses error:', error);
+    res.status(500).json({ success: false, message: 'Server error updating election statuses' });
   }
 });
 
