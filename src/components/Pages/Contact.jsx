@@ -33,14 +33,14 @@ export  function Contact() {
     {
       icon: Phone,
       title: "Phone",
-      value: "+251-11-XXX-XXXX",
+      value: "+251960880592",
       description: "Call us during office hours",
     },
     {
       icon: MapPin,
       title: "Address",
       value: "Debre Berhan University",
-      description: "Student Union Building, Room 201",
+      description: "Student Union Building, Room 21",
     },
     {
       icon: Clock,
@@ -227,7 +227,7 @@ export  function Contact() {
                       value={formData.email}
                       onChange={handleInputChange}
                       className="pl-10 w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"
-                      placeholder="your.email@dbu.edu.et"
+                      placeholder="dbu.email@dbu.edu.et"
                     />
                   </div>
                 </div>
@@ -391,7 +391,7 @@ export  function Contact() {
                 <p className="text-sm text-gray-500 mt-2">
                   Debre Berhan University
                   <br />
-                  Student Union Building, Room 201
+                  Student Union Building, Room 21
                   <br />
                   Debre Berhan, Ethiopia
                 </p>
