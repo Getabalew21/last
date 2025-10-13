@@ -10,8 +10,8 @@ export const adminCredentials = [
   {
     id: "admin_2",
     name: "Bekele Mekonnen",
-    email: "studentdin@dbu.edu.et",
-    password: "admin123",
+    username: "dbu10178830",
+    password: "admin123#",
     role: "student_din",
     permissions: ["mediation", "oversight", "reports"],
   },
