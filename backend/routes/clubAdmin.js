@@ -3,7 +3,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const Club = require('../models/Club');
-const { protect, adminOnly } = require('../middleware/auth');
+const { protect, adminOnly, superAdminOnly } = require('../middleware/auth');
 const nodemailer = require('nodemailer');
 const crypto = require('crypto');
 
@@ -31,8 +31,8 @@ const createTransporter = () => {
 
 // @desc    Create club admin and assign to club
 // @route   POST /api/club-admin/create
-// @access  Private/Admin
-router.post('/create', protect, adminOnly, async (req, res) => {
+// @access  Private/Super Admin Only
+router.post('/create', protect, superAdminOnly, async (req, res) => {
   try {
     const { 
       name, 
@@ -155,8 +155,8 @@ router.post('/create', protect, adminOnly, async (req, res) => {
 
 // @desc    Get all club admins
 // @route   GET /api/club-admin
-// @access  Private/Admin
-router.get('/', protect, adminOnly, async (req, res) => {
+// @access  Private/Super Admin Only
+router.get('/', protect, superAdminOnly, async (req, res) => {
   try {
     const clubAdmins = await User.find({ role: 'club_admin' })
       .populate('assignedClub', 'name category status')
@@ -179,8 +179,8 @@ router.get('/', protect, adminOnly, async (req, res) => {
 
 // @desc    Update club admin
 // @route   PUT /api/club-admin/:id
-// @access  Private/Admin
-router.put('/:id', protect, adminOnly, async (req, res) => {
+// @access  Private/Super Admin Only
+router.put('/:id', protect, superAdminOnly, async (req, res) => {
   try {
     const { name, email, phoneNumber, clubId } = req.body;
 
@@ -252,8 +252,8 @@ router.put('/:id', protect, adminOnly, async (req, res) => {
 
 // @desc    Delete club admin
 // @route   DELETE /api/club-admin/:id
-// @access  Private/Admin
-router.delete('/:id', protect, adminOnly, async (req, res) => {
+// @access  Private/Super Admin Only
+router.delete('/:id', protect, superAdminOnly, async (req, res) => {
   try {
     const clubAdmin = await User.findById(req.params.id);
     if (!clubAdmin || clubAdmin.role !== 'club_admin') {

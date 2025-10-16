@@ -74,8 +74,8 @@ export function Elections() {
 
       setElections(electionsData);
 
-      // Check which elections the user has voted in
-      if (user && !user.isAdmin) {
+      // Check which elections the user has voted in (allow club admins to vote)
+      if (user && ((user.role !== 'admin' && user.role !== 'super_admin') || user.role === 'club_admin')) {
         const votedIds = new Set();
         electionsData.forEach(election => {
           if (election.voters && Array.isArray(election.voters)) {
@@ -172,8 +172,8 @@ export function Elections() {
   const handleCreateElection = async (e) => {
     e.preventDefault();
     
-    if (!user?.isAdmin) {
-      toast.error("Only admins can create elections");
+    if (user?.role !== 'super_admin' && user?.role !== 'president_admin') {
+      toast.error("Only President Admin or Super Admin can create elections");
       return;
     }
 
@@ -240,8 +240,9 @@ export function Elections() {
       return;
     }
 
-    if (user.isAdmin) {
-      toast.error("Admins cannot vote in elections");
+    // Allow club admins to vote, but block system admins and super admin
+    if ((user.isAdmin || user.role === 'admin' || user.role === 'super_admin') && user.role !== 'club_admin') {
+      toast.error("System administrators cannot vote in elections");
       return;
     }
 
@@ -270,8 +271,8 @@ export function Elections() {
   };
 
   const handleDeleteElection = async (electionId) => {
-    if (!user?.isAdmin) {
-      toast.error("Only admins can delete elections");
+    if (user?.role !== 'super_admin' && user?.role !== 'president_admin') {
+      toast.error("Only President Admin or Super Admin can delete elections");
       return;
     }
 
@@ -290,8 +291,8 @@ export function Elections() {
   };
 
   const announceResults = async (electionId) => {
-    if (!user?.isAdmin) {
-      toast.error("Only admins can announce results");
+    if (user?.role !== 'super_admin' && user?.role !== 'president_admin') {
+      toast.error("Only President Admin or Super Admin can announce results");
       return;
     }
 
@@ -357,12 +358,12 @@ export function Elections() {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Admin Controls */}
-        {user?.isAdmin && (
+        {/* Election Management Controls - President Admin and Super Admin */}
+        {(user?.role === 'president_admin' || user?.role === 'super_admin') && (
           <div className="mb-8 bg-white rounded-xl p-6 shadow-sm">
             <div className="flex justify-between items-center">
               <h2 className="text-xl font-semibold text-gray-900">
-                Admin Controls
+                {user?.role === 'president_admin' ? 'President Admin Controls' : 'Super Admin Controls'}
               </h2>
               <button
                 onClick={() => setShowNewElectionForm(!showNewElectionForm)}
@@ -733,7 +734,7 @@ export function Elections() {
                         {getStatusIcon(election.status)}
                         <span className="ml-1 capitalize">{election.status}</span>
                       </span>
-                      {user?.isAdmin && (
+                      {(user?.role === 'super_admin' || user?.role === 'president_admin') && (
                         <button
                           onClick={() => handleDeleteElection(election._id || election.id)}
                           className="text-red-600 hover:text-red-700 p-1">
@@ -798,7 +799,7 @@ export function Elections() {
 
                   {/* Actions */}
                   <div className="flex space-x-3">
-                    {election.status === "active" && !user?.isAdmin && (
+                    {election.status === "active" && user && ((user.role !== 'admin' && user.role !== 'super_admin') || user.role === 'club_admin') && (
                       <motion.button
                         whileHover={{ scale: votedElections.has(election._id || election.id) ? 1 : 1.02 }}
                         whileTap={{ scale: votedElections.has(election._id || election.id) ? 1 : 0.98 }}
@@ -832,7 +833,7 @@ export function Elections() {
                       View Details
                     </motion.button>
 
-                    {election.status === "completed" && user?.isAdmin && !election.resultsPublished && (
+                    {election.status === "completed" && (user?.role === 'super_admin' || user?.role === 'president_admin') && !election.resultsPublished && (
                       <button
                         onClick={() => announceResults(election._id || election.id)}
                         className="bg-yellow-600 text-white py-2 px-4 rounded-lg font-medium hover:bg-yellow-700 transition-colors">
@@ -955,7 +956,7 @@ export function Elections() {
                               {(candidate.votes || 0).toLocaleString()}
                             </p>
                             <p className="text-sm text-gray-500">votes</p>
-                            {user?.isAdmin && selectedElection.totalVotes > 0 && (
+                            {user?.role === 'super_admin' && selectedElection.totalVotes > 0 && (
                               <p className="text-xs text-gray-400 mt-1">
                                 {((candidate.votes || 0) / Math.max(selectedElection.totalVotes, 1) * 100).toFixed(1)}%
                               </p>
@@ -963,9 +964,9 @@ export function Elections() {
                           </div>
                         </div>
                         
-                        {/* Only show vote button for students who haven't voted yet */}
+                        {/* Only show vote button for students and club admins who haven't voted yet */}
                         {selectedElection.status === "active" &&
-                         !user?.isAdmin && user && (
+                         user && ((user.role !== 'admin' && user.role !== 'super_admin') || user.role === 'club_admin') && (
                           votedElections.has(selectedElection._id || selectedElection.id) ? (
                             <div className="w-full mt-4 py-2 px-4 rounded-lg bg-gray-100 text-gray-600 text-center font-medium">
                               You have already voted in this election
@@ -994,8 +995,8 @@ export function Elections() {
                   )}
                 </div>
                 
-                {/* Admin: Show Voters List */}
-                {user?.isAdmin && selectedElection.voters && selectedElection.voters.length > 0 && (
+                {/* Super Admin: Show Voters List */}
+                {user?.role === 'super_admin' && selectedElection.voters && selectedElection.voters.length > 0 && (
                   <div className="mt-6 p-4 bg-blue-50 rounded-lg">
                     <h4 className="font-semibold text-blue-900 mb-4">
                       Voters List ({selectedElection.voters.length} total votes)
@@ -1025,7 +1026,7 @@ export function Elections() {
                   </div>
                 )}
 
-                {user?.isAdmin && (selectedElection.status === "completed" || selectedElection.status === "active") && (
+                {user?.role === 'super_admin' && (selectedElection.status === "completed" || selectedElection.status === "active") && (
                   <div className="mt-6 p-4 bg-gray-50 rounded-lg">
                     <h4 className="font-semibold text-gray-900 mb-2">
                       {selectedElection.status === "completed" ? "Final Results" : "Current Vote Count"}

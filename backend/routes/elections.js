@@ -1,7 +1,7 @@
 const express = require('express');
 const Election = require('../models/Election');
 const User = require('../models/User');
-const { protect, adminOnly, optionalAuth } = require('../middleware/auth');
+const { protect, adminOnly, superAdminOnly, presidentOrSuperAdmin, optionalAuth } = require('../middleware/auth');
 const { validateElection } = require('../middleware/validation');
 const { getElectionWithTimer, getAllElectionsWithTimer, validateElectionDates, updateElectionStatuses } = require('../utils/electionTimer');
 
@@ -96,9 +96,9 @@ router.get('/:id', optionalAuth, async (req, res) => {
 /* ===========================
    @desc    Create new election
    @route   POST /api/elections
-   @access  Private/Admin
+   @access  Private/President Admin or Super Admin Only
 =========================== */
-router.post('/', protect, adminOnly, validateElection, async (req, res) => {
+router.post('/', protect, presidentOrSuperAdmin, validateElection, async (req, res) => {
   try {
     const { title, description, startDate, endDate, candidates, electionType, rules, isPublic } = req.body;
 
@@ -147,9 +147,9 @@ router.post('/', protect, adminOnly, validateElection, async (req, res) => {
 /* ===========================
    @desc    Update election
    @route   PUT /api/elections/:id
-   @access  Private/Admin
+   @access  Private/President Admin or Super Admin Only
 =========================== */
-router.put('/:id', protect, adminOnly, async (req, res) => {
+router.put('/:id', protect, presidentOrSuperAdmin, async (req, res) => {
   try {
     const { title, description, startDate, endDate, candidates, rules, isPublic } = req.body;
 
@@ -192,9 +192,9 @@ router.put('/:id', protect, adminOnly, async (req, res) => {
 /* ===========================
    @desc    Delete election
    @route   DELETE /api/elections/:id
-   @access  Private/Admin
+   @access  Private/President Admin or Super Admin Only
 =========================== */
-router.delete('/:id', protect, adminOnly, async (req, res) => {
+router.delete('/:id', protect, presidentOrSuperAdmin, async (req, res) => {
   try {
     const election = await Election.findById(req.params.id);
     if (!election) return res.status(404).json({ success: false, message: 'Election not found' });
@@ -220,8 +220,9 @@ router.post('/:id/vote', protect, async (req, res) => {
     const { candidateId } = req.body;
     if (!candidateId) return res.status(400).json({ success: false, message: 'Candidate ID is required' });
 
-    if (req.user.isAdmin || req.user.role === 'admin')
-      return res.status(403).json({ success: false, message: 'Administrators cannot vote' });
+    // Only block regular admins and super admins from voting, allow club admins to vote
+    if ((req.user.isAdmin || req.user.role === 'admin' || req.user.role === 'super_admin') && req.user.role !== 'club_admin')
+      return res.status(403).json({ success: false, message: 'System administrators cannot vote' });
 
     const election = await Election.findById(req.params.id);
     if (!election) return res.status(404).json({ success: false, message: 'Election not found' });
@@ -265,9 +266,9 @@ router.post('/:id/vote', protect, async (req, res) => {
 /* ===========================
    @desc    Announce results
    @route   POST /api/elections/:id/announce
-   @access  Private/Admin
+   @access  Private/President Admin or Super Admin Only
 =========================== */
-router.post('/:id/announce', protect, adminOnly, async (req, res) => {
+router.post('/:id/announce', protect, presidentOrSuperAdmin, async (req, res) => {
   try {
     const election = await Election.findById(req.params.id);
     if (!election) return res.status(404).json({ success: false, message: 'Election not found' });
@@ -293,9 +294,9 @@ router.post('/:id/announce', protect, adminOnly, async (req, res) => {
 /* ===========================
    @desc    Election statistics
    @route   GET /api/elections/stats/overview
-   @access  Private/Admin
+   @access  Private/Super Admin Only
 =========================== */
-router.get('/stats/overview', protect, adminOnly, async (req, res) => {
+router.get('/stats/overview', protect, superAdminOnly, async (req, res) => {
   try {
     const totalElections = await Election.countDocuments();
     const activeElections = await Election.countDocuments({ status: 'active' });
@@ -370,8 +371,8 @@ router.get('/:id/timer', optionalAuth, async (req, res) => {
 
 // @desc    Update all election statuses
 // @route   POST /api/elections/update-statuses
-// @access  Private/Admin
-router.post('/update-statuses', protect, adminOnly, async (req, res) => {
+// @access  Private/Super Admin Only
+router.post('/update-statuses', protect, superAdminOnly, async (req, res) => {
   try {
     await updateElectionStatuses();
     res.json({

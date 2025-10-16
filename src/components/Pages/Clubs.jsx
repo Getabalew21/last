@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { Users, Calendar, Award, Search, Filter, Plus, MapPin, Mail, Phone, Globe } from "lucide-react";
+import { Users, Calendar, Award, Search, Filter, Plus, MapPin, Mail, Phone, Globe, Trash2 } from "lucide-react";
 import { motion } from "framer-motion";
 import { useAuth } from "../../contexts/AuthContext";
 import { useNotifications } from "../../contexts/NotificationContext";
@@ -99,21 +99,42 @@ export function Clubs() {
       return;
     }
     
-    if (user.isAdmin) {
-      // Show club details for admin instead of join form
+    // Super admin and president admin can manage all clubs
+    if (user.role === 'super_admin' || user.role === 'president_admin') {
       setSelectedClubDetails(club);
       setShowClubDetails(true);
       return;
     }
     
-    setSelectedClub(club);
-    setJoinFormData({
-      fullName: user.name || "",
-      department: user.department || "",
-      year: user.year || "",
-      background: "",
-    });
-    setShowJoinModal(true);
+    // Club admin can only manage their assigned club
+    if (user.role === 'club_admin') {
+      if (user.assignedClub?.toString() === (club._id || club.id)) {
+        // Show club management interface for assigned club
+        setSelectedClubDetails(club);
+        setShowClubDetails(true);
+        return;
+      } else {
+        // Club admin trying to access a club they don't manage
+        toast.error("You can only manage your assigned club");
+        return;
+      }
+    }
+    
+    // Students can join clubs
+    if (user.role === 'student' || (!user.role && !user.isAdmin)) {
+      setSelectedClub(club);
+      setJoinFormData({
+        fullName: user.name || "",
+        department: user.department || "",
+        year: user.year || "",
+        background: "",
+      });
+      setShowJoinModal(true);
+      return;
+    }
+    
+    // Other admin types should not join clubs
+    toast.error("Administrators cannot join clubs as members");
   };
 
   const handleSubmitJoinRequest = async (e) => {
@@ -198,8 +219,8 @@ export function Clubs() {
   const handleCreateClub = async (e) => {
     e.preventDefault();
     
-    if (!user?.isAdmin) {
-      toast.error("Only admins can create clubs");
+    if (user?.role !== 'super_admin' && user?.role !== 'president_admin') {
+      toast.error("Only President Admin or Super Admin can create clubs");
       return;
     }
 
@@ -253,7 +274,8 @@ export function Clubs() {
   };
 
   const handleRemoveMember = async (clubId, memberId) => {
-    if (!user?.isAdmin) {
+    // Allow super admin or club admin assigned to this club
+    if (user?.role !== 'super_admin' && !(user?.role === 'club_admin' && user?.assignedClub?.toString() === clubId)) {
       toast.error("Only admins can remove members");
       return;
     }
@@ -278,8 +300,8 @@ export function Clubs() {
   };
 
   const handleDeleteClub = async (clubId) => {
-    if (!user?.isAdmin) {
-      toast.error("Only admins can delete clubs");
+    if (user?.role !== 'super_admin' && user?.role !== 'president_admin') {
+      toast.error("Only President Admin or Super Admin can delete clubs");
       return;
     }
 
@@ -319,12 +341,12 @@ export function Clubs() {
       </section>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Admin Controls */}
-        {user?.isAdmin && (
+        {/* Club Management Controls - President Admin and Super Admin */}
+        {(user?.role === 'president_admin' || user?.role === 'super_admin') && (
           <div className="mb-8 bg-white rounded-xl p-6 shadow-sm">
             <div className="flex justify-between items-center">
               <h2 className="text-xl font-semibold text-gray-900">
-                Admin Controls
+                {user?.role === 'president_admin' ? 'President Admin Controls' : 'Super Admin Controls'}
               </h2>
               <button
                 onClick={() => setShowNewClubForm(!showNewClubForm)}
@@ -598,7 +620,7 @@ export function Clubs() {
                         {club.category}
                       </span>
                     </div>
-                    {user?.isAdmin && (
+                    {(user?.role === 'super_admin' || user?.role === 'president_admin' || (user?.role === 'club_admin' && user?.assignedClub?.toString() === (club._id || club.id))) && (
                       <div className="absolute top-4 right-4 flex space-x-2">
                         <button
                           onClick={() => fetchJoinRequests(club._id || club.id)}
@@ -615,12 +637,15 @@ export function Clubs() {
                           title="View Members">
                           👥
                         </button>
-                        <button
-                          onClick={() => handleDeleteClub(club._id || club.id)}
-                          className="bg-red-600 text-white p-2 rounded-full hover:bg-red-700 transition-colors"
-                          title="Delete Club">
-                          ✕
-                        </button>
+                        {/* Only super admin and president admin can delete clubs */}
+                        {(user?.role === 'super_admin' || user?.role === 'president_admin') && (
+                          <button
+                            onClick={() => handleDeleteClub(club._id || club.id)}
+                            className="bg-red-600 text-white p-2 rounded-full hover:bg-red-700 transition-colors"
+                            title="Delete Club">
+                            ✕
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -697,11 +722,26 @@ export function Clubs() {
                     <button
                       onClick={() => handleJoinClub(club)}
                       className={`w-full py-2 px-4 rounded-lg font-medium transition-colors ${
-                        user?.isAdmin 
-                          ? "bg-green-600 text-white hover:bg-green-700" 
+                        user?.role === 'super_admin'
+                          ? "bg-purple-600 text-white hover:bg-purple-700"
+                          : user?.role === 'president_admin'
+                          ? "bg-indigo-600 text-white hover:bg-indigo-700"
+                          : (user?.role === 'club_admin' && user?.assignedClub?.toString() === (club._id || club.id))
+                          ? "bg-green-600 text-white hover:bg-green-700"
+                          : user?.role === 'club_admin'
+                          ? "bg-gray-400 text-white cursor-not-allowed"
                           : "bg-blue-600 text-white hover:bg-blue-700"
-                      }`}>
-                      {user?.isAdmin ? "Manage Club" : "Join Club"}
+                      }`}
+                      disabled={user?.role === 'club_admin' && user?.assignedClub?.toString() !== (club._id || club.id)}>
+                      {user?.role === 'super_admin'
+                        ? "Admin Overview"
+                        : user?.role === 'president_admin'
+                        ? "President Management"
+                        : (user?.role === 'club_admin' && user?.assignedClub?.toString() === (club._id || club.id))
+                        ? "Manage My Club"
+                        : user?.role === 'club_admin'
+                        ? "Not Your Club"
+                        : "Join Club"}
                     </button>
                   </div>
                 </motion.div>

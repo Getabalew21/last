@@ -447,25 +447,41 @@ router.put("/change-password", protect, async (req, res) => {
 // @access  Public
 router.post("/forgot-password", async (req, res) => {
 	try {
-		const { email } = req.body;
+		const { email, username } = req.body;
 
-		if (!email) {
+		// Validate that either email or username is provided
+		if (!email && !username) {
 			return res.status(400).json({
 				success: false,
-				message: "Please provide email address"
+				message: "Please provide either email address or username"
 			});
 		}
 
-		const user = await User.findOne({ 
-			email, 
-			isActive: true 
-		});
+		// Build query to find user by email or username
+		let query = { isActive: true };
+		if (email && username) {
+			query.$or = [{ email }, { username }];
+		} else if (email) {
+			query.email = email;
+		} else {
+			query.username = username;
+		}
+
+		const user = await User.findOne(query);
 
 		if (!user) {
-			// Don't reveal if email exists for security
+			// Don't reveal if email/username exists for security
 			return res.json({
 				success: true,
-				message: "If an account with this email exists, a password reset email has been sent"
+				message: "If an account with this email or username exists, a password reset email has been sent"
+			});
+		}
+
+		// Check if user has email for sending reset link
+		if (!user.email) {
+			return res.status(400).json({
+				success: false,
+				message: "No email address associated with this account. Please contact administrator."
 			});
 		}
 
@@ -476,45 +492,66 @@ router.post("/forgot-password", async (req, res) => {
 
 		await user.save();
 
-		// Send reset email
-		try {
-			const transporter = createTransporter();
-			const resetUrl = `${req.protocol}://${req.get('host')}/reset-password?token=${resetToken}`;
-			
-			const mailOptions = {
-				from: 'getabalewamtataw11@gmail.com',
-				to: email,
-				subject: 'Password Reset Request - DBU Student Council',
-				html: `
-					<h2>Password Reset Request</h2>
-					<p>Hi ${user.name},</p>
-					<p>You requested a password reset for your account.</p>
-					<p>Please click the link below to reset your password:</p>
-					<a href="${resetUrl}" style="background: #007bff; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Reset Password</a>
-					<p>This link will expire in 10 minutes.</p>
-					<p>If you didn't request this reset, please ignore this email.</p>
-					<br>
-					<p>Best regards,<br>DBU Student Council</p>
-				`
-			};
-			
-			await transporter.sendMail(mailOptions);
-		} catch (emailError) {
-			console.error('Failed to send reset email:', emailError);
-			user.passwordResetToken = undefined;
-			user.passwordResetExpires = undefined;
-			await user.save();
-			
-			return res.status(500).json({
-				success: false,
-				message: 'Email could not be sent. Please try again later.'
-			});
+		// Send reset email or simulate in development mode
+		const isEmailConfigured = process.env.EMAIL_PASSWORD && process.env.EMAIL_PASSWORD !== 'your_gmail_app_password_here';
+		
+		if (isEmailConfigured) {
+			try {
+				const transporter = createTransporter();
+				const resetUrl = `${req.protocol}://${req.get('host')}/reset-password?token=${resetToken}`;
+				
+				const mailOptions = {
+					from: 'getabalewamtataw11@gmail.com',
+					to: user.email,
+					subject: 'Password Reset Request - DBU Student Council',
+					html: `
+						<h2>Password Reset Request</h2>
+						<p>Hi ${user.name},</p>
+						<p>You requested a password reset for your account.</p>
+						<p>Please click the link below to reset your password:</p>
+						<a href="${resetUrl}" style="background: #007bff; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Reset Password</a>
+						<p>This link will expire in 10 minutes.</p>
+						<p>If you didn't request this reset, please ignore this email.</p>
+						<br>
+						<p>Best regards,<br>DBU Student Council</p>
+					`
+				};
+				
+				await transporter.sendMail(mailOptions);
+				console.log(`✅ Password reset email sent to ${user.email}`);
+			} catch (emailError) {
+				console.error('Failed to send reset email:', emailError);
+				user.passwordResetToken = undefined;
+				user.passwordResetExpires = undefined;
+				await user.save();
+				
+				return res.status(500).json({
+					success: false,
+					message: 'Email could not be sent. Please try again later.',
+					details: emailError.message
+				});
+			}
+		} else {
+			// Development mode - simulate email sending
+			console.log(`🧪 [TESTING MODE] Password reset token generated for ${user.email || user.username}`);
+			console.log(`🧪 Reset Token: ${resetToken}`);
+			console.log(`🧪 Token expires in 10 minutes`);
 		}
 
-		res.json({
-			success: true,
-			message: 'Password reset email sent successfully'
-		});
+		// Send success response
+		if (isEmailConfigured) {
+			res.json({
+				success: true,
+				message: 'Password reset email sent successfully'
+			});
+		} else {
+			res.json({
+				success: true,
+				message: 'Password reset token generated successfully (Testing Mode)',
+				testMode: true,
+				note: 'In production, an email would be sent. Check server logs for token.'
+			});
+		}
 
 	} catch (error) {
 		console.error('Password reset error:', error);
@@ -556,6 +593,66 @@ router.put("/reset-password/:token", async (req, res) => {
 
 		// Set new password
 		user.password = password;
+		user.passwordResetToken = undefined;
+		user.passwordResetExpires = undefined;
+		user.loginAttempts = 0;
+		user.isLocked = false;
+		user.lockUntil = undefined;
+
+		await user.save();
+
+		res.json({
+			success: true,
+			message: 'Password reset successfully'
+		});
+
+	} catch (error) {
+		console.error('Password reset confirmation error:', error);
+		res.status(500).json({
+			success: false,
+			message: 'Server error resetting password'
+		});
+	}
+});
+
+// @desc    Reset password with token (alternative endpoint)
+// @route   POST /api/auth/reset-password
+// @access  Public
+router.post("/reset-password", async (req, res) => {
+	try {
+		const { token, newPassword } = req.body;
+
+		if (!token || !newPassword) {
+			return res.status(400).json({
+				success: false,
+				message: 'Please provide both token and new password'
+			});
+		}
+
+		if (newPassword.length < 8) {
+			return res.status(400).json({
+				success: false,
+				message: 'Password must be at least 8 characters long'
+			});
+		}
+
+		// Get hashed token
+		const hashedToken = crypto.createHash('sha256').update(token).digest('hex');
+
+		const user = await User.findOne({
+			passwordResetToken: hashedToken,
+			passwordResetExpires: { $gt: Date.now() }
+		});
+
+		if (!user) {
+			return res.status(400).json({
+				success: false,
+				message: 'Invalid or expired reset token'
+			});
+		}
+
+		// Set new password
+		user.password = newPassword;
 		user.passwordResetToken = undefined;
 		user.passwordResetExpires = undefined;
 		user.loginAttempts = 0;

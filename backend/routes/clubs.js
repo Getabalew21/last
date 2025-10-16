@@ -1,7 +1,7 @@
 const express = require('express');
 const Club = require('../models/Club');
 const User = require('../models/User');
-const { protect, adminOnly, optionalAuth } = require('../middleware/auth');
+const { protect, adminOnly, superAdminOnly, presidentOrSuperAdmin, clubAdminOwnership, clubAdminOnly, optionalAuth } = require('../middleware/auth');
 const { validateClub } = require('../middleware/validation');
 
 const router = express.Router();
@@ -128,13 +128,29 @@ router.get('/:id', optionalAuth, async (req, res) => {
 
 // @desc    Create new club
 // @route   POST /api/clubs
-// @access  Private/Admin
-router.post('/', protect, adminOnly, validateClub, async (req, res) => {
+// @access  Private/President Admin or Super Admin Only
+router.post('/', protect, presidentOrSuperAdmin, validateClub, async (req, res) => {
   try {
-    const { name, description, category, founded, image, contactEmail, meetingSchedule, requirements } = req.body;
+    const { 
+      name, 
+      description, 
+      category, 
+      founded, 
+      image, 
+      contactEmail, 
+      meetingSchedule, 
+      requirements,
+      // Club manager fields (optional)
+      clubManagerName,
+      clubManagerUsername,
+      clubManagerPassword,
+      clubManagerEmail,
+      clubManagerPhone
+    } = req.body;
 
     console.log('Received club data:', req.body);
     console.log('User creating club:', req.user);
+    
     // Check if club name already exists
     const existingClub = await Club.findOne({ 
       name: { $regex: new RegExp(`^${name}$`, 'i') } 
@@ -160,14 +176,90 @@ router.post('/', protect, adminOnly, validateClub, async (req, res) => {
 
     console.log('Creating club with data:', clubData);
     const club = await Club.create(clubData);
+    
+    let clubManager = null;
+    
+    // Create club manager if details provided
+    if (clubManagerName && clubManagerUsername && clubManagerPassword && clubManagerEmail) {
+      console.log('Creating club manager for club:', club.name);
+      
+      // Check if username already exists
+      const existingUser = await User.findOne({ 
+        $or: [{ username: clubManagerUsername }, { email: clubManagerEmail }] 
+      });
+      
+      if (existingUser) {
+        // Clean up created club if user creation fails
+        await Club.findByIdAndDelete(club._id);
+        return res.status(400).json({
+          success: false,
+          message: 'Username or email already exists for club manager'
+        });
+      }
+      
+      try {
+        // Create club manager user
+        clubManager = await User.create({
+          name: clubManagerName,
+          username: clubManagerUsername,
+          password: clubManagerPassword,
+          email: clubManagerEmail,
+          phoneNumber: clubManagerPhone || '',
+          department: 'Club Management',
+          year: '1st Year',
+          role: 'club_admin',
+          isClubAdmin: true,
+          assignedClub: club._id
+        });
+        
+        // Assign manager to club
+        club.clubAdmin = clubManager._id;
+        await club.save();
+        
+        console.log('Club manager created and assigned:', clubManager.username);
+        
+      } catch (managerError) {
+        console.error('Failed to create club manager:', managerError);
+        // Clean up created club
+        await Club.findByIdAndDelete(club._id);
+        return res.status(400).json({
+          success: false,
+          message: 'Failed to create club manager: ' + managerError.message
+        });
+      }
+    }
 
-    console.log('Club created successfully:', club);
-
-    res.status(201).json({
+    console.log('Club created successfully:', club.name);
+    
+    const response = {
       success: true,
-      message: 'Club created successfully',
-      club
-    });
+      message: clubManager 
+        ? 'Club and club manager created successfully'
+        : 'Club created successfully',
+      club: {
+        id: club._id,
+        name: club.name,
+        description: club.description,
+        category: club.category,
+        status: club.status,
+        created: club.createdAt
+      }
+    };
+    
+    // Include manager info if created
+    if (clubManager) {
+      response.clubManager = {
+        id: clubManager._id,
+        name: clubManager.name,
+        username: clubManager.username,
+        email: clubManager.email,
+        role: clubManager.role
+      };
+      response.loginInstructions = `Club manager can login using username: ${clubManager.username} and the provided password.`;
+    }
+
+    res.status(201).json(response);
+    
   } catch (error) {
     console.error('Create club error:', error);
     res.status(500).json({
@@ -180,8 +272,8 @@ router.post('/', protect, adminOnly, validateClub, async (req, res) => {
 
 // @desc    Update club
 // @route   PUT /api/clubs/:id
-// @access  Private/Admin
-router.put('/:id', protect, adminOnly, async (req, res) => {
+// @access  Private/Club Admin Only (assigned to this club)
+router.put('/:id', protect, clubAdminOnly, clubAdminOwnership, async (req, res) => {
   try {
     const { name, description, category, image, contactEmail, meetingSchedule, requirements, status } = req.body;
 
@@ -236,8 +328,8 @@ router.put('/:id', protect, adminOnly, async (req, res) => {
 
 // @desc    Delete club
 // @route   DELETE /api/clubs/:id
-// @access  Private/Admin
-router.delete('/:id', protect, adminOnly, async (req, res) => {
+// @access  Private/Super Admin Only
+router.delete('/:id', protect, superAdminOnly, async (req, res) => {
   try {
     const club = await Club.findById(req.params.id);
     if (!club) {
@@ -346,8 +438,8 @@ router.post('/:id/join', protect, async (req, res) => {
 
 // @desc    Approve club member
 // @route   PATCH /api/clubs/:id/members/:memberId/approve
-// @access  Private/Admin
-router.patch('/:id/members/:memberId/approve', protect, adminOnly, async (req, res) => {
+// @access  Private/Club Admin Only (assigned to this club)
+router.patch('/:id/members/:memberId/approve', protect, clubAdminOnly, clubAdminOwnership, async (req, res) => {
   try {
     const club = await Club.findById(req.params.id);
     if (!club) {
@@ -389,8 +481,8 @@ router.patch('/:id/members/:memberId/approve', protect, adminOnly, async (req, r
 
 // @desc    Reject club member
 // @route   PATCH /api/clubs/:id/members/:memberId/reject
-// @access  Private/Admin
-router.patch('/:id/members/:memberId/reject', protect, adminOnly, async (req, res) => {
+// @access  Private/Club Admin Only (assigned to this club)
+router.patch('/:id/members/:memberId/reject', protect, clubAdminOnly, clubAdminOwnership, async (req, res) => {
   try {
     const club = await Club.findById(req.params.id);
     if (!club) {
@@ -426,8 +518,8 @@ router.patch('/:id/members/:memberId/reject', protect, adminOnly, async (req, re
 
 // @desc    Get club join requests
 // @route   GET /api/clubs/:id/join-requests
-// @access  Private/Admin
-router.get('/:id/join-requests', protect, adminOnly, async (req, res) => {
+// @access  Private/Club Admin Only (assigned to this club)
+router.get('/:id/join-requests', protect, clubAdminOnly, clubAdminOwnership, async (req, res) => {
   try {
     const club = await Club.findById(req.params.id)
       .populate('members.user', 'name username email profileImage');

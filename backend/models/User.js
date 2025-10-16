@@ -57,7 +57,7 @@ const userSchema = new mongoose.Schema(
 		},
 	role: {
 		type: String,
-		enum: ["student", "admin", "club_admin"],
+		enum: ["student", "admin", "club_admin", "academic_affairs", "super_admin", "president_admin"],
 		default: "student",
 	},
 		isLocked: {
@@ -103,6 +103,19 @@ const userSchema = new mongoose.Schema(
 		type: Boolean,
 		default: false
 	},
+	isAcademicAffairs: {
+		type: Boolean,
+		default: false
+	},
+	academicResponsibilities: [{
+		type: String,
+		enum: [
+			'academic_policy_advocacy',
+			'student_academic_support', 
+			'curriculum_feedback_coordination',
+			'academic_complaint_resolution'
+		]
+	}],
 	passwordResetToken: {
 		type: String
 	},

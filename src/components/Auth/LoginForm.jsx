@@ -254,7 +254,7 @@ export function LoginForm() {
                     <option value="Business">Business</option>
                     <option value="Medicine">Medicine</option>
                     <option value="Agriculture">Agriculture</option>
-                    <option value="Education">Education</option>
+                    <option value="Education">software</option>
                   </select>
                 </div>
 

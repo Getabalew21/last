@@ -91,12 +91,86 @@ const protect = async (req, res, next) => {
 
 // Admin access required
 const adminOnly = (req, res, next) => {
-	if (req.user && (req.user.isAdmin || req.user.role === "admin")) {
+	if (req.user && (req.user.isAdmin || req.user.role === "admin" || req.user.role === "super_admin")) {
 		next();
 	} else {
 		res.status(403).json({
 			success: false,
 			message: "Access denied. Admin privileges required.",
+		});
+	}
+};
+
+// Super admin access required
+const superAdminOnly = (req, res, next) => {
+	if (req.user && req.user.role === "super_admin") {
+		next();
+	} else {
+		res.status(403).json({
+			success: false,
+			message: "Access denied. Super Admin privileges required.",
+		});
+	}
+};
+
+// President admin access required
+const presidentAdminOnly = (req, res, next) => {
+	if (req.user && req.user.role === "president_admin") {
+		next();
+	} else {
+		res.status(403).json({
+			success: false,
+			message: "Access denied. President Admin privileges required.",
+		});
+	}
+};
+
+// President admin OR super admin access
+const presidentOrSuperAdmin = (req, res, next) => {
+	if (req.user && (req.user.role === "president_admin" || req.user.role === "super_admin")) {
+		next();
+	} else {
+		res.status(403).json({
+			success: false,
+			message: "Access denied. President Admin or Super Admin privileges required.",
+		});
+	}
+};
+
+// Club admin can only manage their assigned club
+const clubAdminOwnership = async (req, res, next) => {
+	try {
+		// Only apply to club admins
+		if (req.user && req.user.role === 'club_admin') {
+			const clubId = req.params.id || req.params.clubId;
+			
+			if (!clubId) {
+				return res.status(400).json({
+					success: false,
+					message: 'Club ID is required'
+				});
+			}
+			
+			// Check if this club admin is assigned to this club
+			if (!req.user.assignedClub || req.user.assignedClub.toString() !== clubId) {
+				return res.status(403).json({
+					success: false,
+					message: 'Access denied. You can only manage your assigned club.'
+				});
+			}
+		}
+		
+		// Super admin can access all clubs
+		if (req.user && req.user.role === 'super_admin') {
+			return next();
+		}
+		
+		next();
+	} catch (error) {
+		console.error('Club admin ownership check error:', error);
+		res.status(500).json({
+			success: false,
+			message: 'Server error checking club access'
 		});
 	}
 };
@@ -177,9 +251,26 @@ const optionalAuth = async (req, res, next) => {
 	next();
 };
 
+// Club admin only access (no regular admin or super admin for club management)
+const clubAdminOnly = (req, res, next) => {
+	if (req.user && req.user.role === 'club_admin') {
+		next();
+	} else {
+		res.status(403).json({
+			success: false,
+			message: 'Access denied. Only assigned club admin can manage this club.'
+		});
+	}
+};
+
 module.exports = {
 	protect,
 	adminOnly,
+	superAdminOnly,
+	presidentAdminOnly,
+	presidentOrSuperAdmin,
+	clubAdminOwnership,
+	clubAdminOnly,
 	authorize,
 	optionalAuth,
 };

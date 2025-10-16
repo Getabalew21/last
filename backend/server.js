@@ -18,6 +18,9 @@ const postRoutes = require("./routes/posts");
 const contactRoutes = require("./routes/contact");
 const clubAdminRoutes = require("./routes/clubAdmin");
 const clubManagementRoutes = require("./routes/clubManagement");
+const testAuthRoutes = require("./routes/testAuth");
+const academicAffairsRoutes = require("./routes/academicAffairs");
+const superAdminRoutes = require("./routes/superAdmin");
 
 // Import middleware
 const errorHandler = require("./middleware/errorHandler");
@@ -78,6 +81,9 @@ app.use("/api/posts", postRoutes);
 app.use("/api/contact", contactRoutes);
 app.use("/api/club-admin", clubAdminRoutes);
 app.use("/api/club-management", clubManagementRoutes);
+app.use("/api/test", testAuthRoutes);
+app.use("/api/academic-affairs", academicAffairsRoutes);
+app.use("/api/super-admin", superAdminRoutes);
 
 // 404 handler
 app.use("*", (req, res) => {

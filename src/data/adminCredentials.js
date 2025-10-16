@@ -11,7 +11,7 @@ export const adminCredentials = [
     id: "admin_2",
     name: "Bekele Mekonnen",
     username: "dbu10178830",
-    password: "admin123#",
+    password: "Admin123#",
     role: "student_din",
     permissions: ["mediation", "oversight", "reports"],
   },
