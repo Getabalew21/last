@@ -1,7 +1,7 @@
 const express = require('express');
 const Election = require('../models/Election');
 const User = require('../models/User');
-const { protect, adminOnly, superAdminOnly, presidentOrSuperAdmin, optionalAuth } = require('../middleware/auth');
+const { protect, adminOnly, superAdminOnly, presidentOrSuperAdmin, optionalAuth, authorize } = require('../middleware/auth');
 const { validateElection } = require('../middleware/validation');
 const { getElectionWithTimer, getAllElectionsWithTimer, validateElectionDates, updateElectionStatuses } = require('../utils/electionTimer');
 
@@ -98,9 +98,17 @@ router.get('/:id', optionalAuth, async (req, res) => {
    @route   POST /api/elections
    @access  Private/President Admin or Super Admin Only
 =========================== */
-router.post('/', protect, presidentOrSuperAdmin, validateElection, async (req, res) => {
+router.post('/', protect, authorize(['president_admin', 'admin', 'super_admin']), validateElection, async (req, res) => {
   try {
     const { title, description, startDate, endDate, candidates, electionType, rules, isPublic } = req.body;
+
+    // Check user permissions
+    if (!req.user.permissions || !req.user.permissions.canCreateElections) {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to create elections'
+      });
+    }
 
     // Validate election dates
     const dateValidation = validateElectionDates(startDate, endDate);
@@ -220,9 +228,10 @@ router.post('/:id/vote', protect, async (req, res) => {
     const { candidateId } = req.body;
     if (!candidateId) return res.status(400).json({ success: false, message: 'Candidate ID is required' });
 
-    // Only block regular admins and super admins from voting, allow club admins to vote
-    if ((req.user.isAdmin || req.user.role === 'admin' || req.user.role === 'super_admin') && req.user.role !== 'club_admin')
-      return res.status(403).json({ success: false, message: 'System administrators cannot vote' });
+    // Check if user has permission to vote
+    if (!req.user.permissions || !req.user.permissions.canVoteElections) {
+      return res.status(403).json({ success: false, message: 'You do not have permission to vote in elections' });
+    }
 
     const election = await Election.findById(req.params.id);
     if (!election) return res.status(404).json({ success: false, message: 'Election not found' });

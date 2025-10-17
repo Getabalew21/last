@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   BarChart3,
   Users,
@@ -14,6 +15,8 @@ import {
   Settings,
   UserPlus,
   FileText,
+  Plus,
+  Building2,
 } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
 import { apiService } from "../../services/api";
@@ -22,6 +25,7 @@ import toast from "react-hot-toast";
 
 export function AdminDashboard() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [stats, setStats] = useState({
     users: { total: 0, active: 0, admins: 0, students: 0 },
     complaints: { total: 0, pending: 0, resolved: 0, underReview: 0 },
@@ -93,6 +97,38 @@ export function AdminDashboard() {
     }
   };
 
+  // President Admin specific actions
+  const presidentAdminActions = [
+    {
+      title: 'Create New Club',
+      description: 'Create a new student club',
+      icon: Building2,
+      color: 'bg-blue-600',
+      action: () => navigate('/clubs')
+    },
+    {
+      title: 'Create New Election',
+      description: 'Set up a new student election',
+      icon: Vote,
+      color: 'bg-green-600',
+      action: () => navigate('/elections')
+    },
+    {
+      title: 'Manage Clubs',
+      description: 'View and manage all clubs',
+      icon: Building2,
+      color: 'bg-purple-600',
+      action: () => navigate('/clubs')
+    },
+    {
+      title: 'Election Overview',
+      description: 'Monitor election progress',
+      icon: BarChart3,
+      color: 'bg-indigo-600',
+      action: () => navigate('/elections')
+    },
+  ];
+
   const quickActions = [
     {
       title: 'Create User',
@@ -124,6 +160,9 @@ export function AdminDashboard() {
     },
   ];
 
+  // Choose actions based on user role
+  const actionsToShow = user?.role === 'president_admin' ? presidentAdminActions : quickActions;
+
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
@@ -140,12 +179,15 @@ export function AdminDashboard() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Admin Dashboard</h1>
+          <h1 className="text-2xl font-bold text-gray-900">
+            {user?.role === 'president_admin' ? 'President Admin Dashboard' : 'Admin Dashboard'}
+          </h1>
           <p className="text-gray-600 mt-1">Welcome back, {user?.name}</p>
           <div className="flex items-center mt-2">
             <Shield className="w-4 h-4 text-blue-600 mr-1" />
             <span className="text-sm text-blue-600 font-medium">
-              {user?.role === 'admin' ? 'System Administrator' : 'Admin User'}
+              {user?.role === 'president_admin' ? 'President Administrator' : 
+               user?.role === 'admin' ? 'System Administrator' : 'Admin User'}
             </span>
           </div>
         </div>
@@ -167,6 +209,26 @@ export function AdminDashboard() {
             Export Report
           </button>
         </div>
+
+        {/* President Admin Quick Actions */}
+        {user?.role === 'president_admin' && (
+          <div className="flex flex-col sm:flex-row gap-3 mt-4 sm:mt-0">
+            <button 
+              onClick={() => navigate('/clubs')}
+              className="bg-blue-600 text-white px-6 py-3 rounded-lg flex items-center gap-2 hover:bg-blue-700 transition-colors font-semibold shadow-lg"
+            >
+              <Plus className="w-5 h-5" />
+              Create New Club
+            </button>
+            <button 
+              onClick={() => navigate('/elections')}
+              className="bg-green-600 text-white px-6 py-3 rounded-lg flex items-center gap-2 hover:bg-green-700 transition-colors font-semibold shadow-lg"
+            >
+              <Vote className="w-5 h-5" />
+              Create New Election
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Stats Grid */}
@@ -259,7 +321,7 @@ export function AdminDashboard() {
         className="bg-white rounded-xl p-6 shadow-sm border border-gray-100">
         <h3 className="text-lg font-semibold text-gray-900 mb-4">Quick Actions</h3>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          {quickActions.map((action, index) => (
+          {actionsToShow.map((action, index) => (
             <button
               key={index}
               onClick={action.action}

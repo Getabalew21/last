@@ -122,6 +122,24 @@ const electionSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
     required: true
+  },
+  votingEligibility: {
+    roles: [{
+      type: String,
+      enum: ['student', 'club_admin', 'academic_affairs'],
+      default: ['student', 'club_admin', 'academic_affairs']
+    }],
+    departments: [String],
+    years: [{
+      type: String,
+      enum: ['1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year']
+    }]
+  },
+  timeRemaining: {
+    days: { type: Number, default: 0 },
+    hours: { type: Number, default: 0 },
+    minutes: { type: Number, default: 0 },
+    seconds: { type: Number, default: 0 }
   }
 }, {
   timestamps: true
@@ -165,6 +183,81 @@ electionSchema.methods.getWinner = function() {
   
   return this.candidates.reduce((winner, candidate) => {
     return candidate.votes > winner.votes ? candidate : winner;
+  });
+};
+
+// Method to calculate remaining time
+electionSchema.methods.calculateTimeRemaining = function() {
+  const now = new Date();
+  let targetTime;
+  
+  if (this.status === 'upcoming') {
+    targetTime = this.startDate;
+  } else if (this.status === 'active') {
+    targetTime = this.endDate;
+  } else {
+    return { days: 0, hours: 0, minutes: 0, seconds: 0, isExpired: true };
+  }
+  
+  const timeDiff = targetTime.getTime() - now.getTime();
+  
+  if (timeDiff <= 0) {
+    return { days: 0, hours: 0, minutes: 0, seconds: 0, isExpired: true };
+  }
+  
+  const days = Math.floor(timeDiff / (1000 * 60 * 60 * 24));
+  const hours = Math.floor((timeDiff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+  const minutes = Math.floor((timeDiff % (1000 * 60 * 60)) / (1000 * 60));
+  const seconds = Math.floor((timeDiff % (1000 * 60)) / 1000);
+  
+  this.timeRemaining = { days, hours, minutes, seconds };
+  
+  return { days, hours, minutes, seconds, isExpired: false };
+};
+
+// Method to check if user is eligible to vote
+electionSchema.methods.isUserEligibleToVote = function(user) {
+  // Check if user has already voted
+  if (this.hasUserVoted(user._id)) {
+    return { eligible: false, reason: 'Already voted' };
+  }
+  
+  // Check election status
+  if (this.status !== 'active') {
+    return { eligible: false, reason: 'Election not active' };
+  }
+  
+  // Check role eligibility
+  if (this.votingEligibility.roles.length > 0 && 
+      !this.votingEligibility.roles.includes(user.role)) {
+    return { eligible: false, reason: 'Role not eligible' };
+  }
+  
+  // Check department eligibility
+  if (this.votingEligibility.departments.length > 0 && 
+      !this.votingEligibility.departments.includes(user.department)) {
+    return { eligible: false, reason: 'Department not eligible' };
+  }
+  
+  // Check year eligibility
+  if (this.votingEligibility.years.length > 0 && 
+      !this.votingEligibility.years.includes(user.year)) {
+    return { eligible: false, reason: 'Academic year not eligible' };
+  }
+  
+  return { eligible: true, reason: 'Eligible to vote' };
+};
+
+// Static method to get active elections with time remaining
+electionSchema.statics.getActiveElectionsWithTimer = function() {
+  return this.find({ status: 'active' }).then(elections => {
+    return elections.map(election => {
+      const timeRemaining = election.calculateTimeRemaining();
+      return {
+        ...election.toObject(),
+        timeRemaining
+      };
+    });
   });
 };
 

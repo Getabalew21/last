@@ -40,7 +40,74 @@ const protect = async (req, res, next) => {
 								isAdmin: payload.isAdmin || false,
 								isActive: true,
 								name: payload.name || "Mock User",
+								setRolePermissions: function() {
+									// Mock permission assignment based on role
+									switch(this.role) {
+										case 'president_admin':
+											this.permissions = {
+												canCreateClubs: true,
+												canManageClubs: false,
+												canCreateElections: true,
+												canVoteElections: false,
+												canPostNews: true,
+												canViewNews: true,
+												canWriteComplaints: false,
+												canResolveComplaints: true,
+												canResolveAcademicComplaints: false,
+												canUploadDocuments: true,
+												canJoinClubs: false
+											};
+											break;
+										case 'club_admin':
+											this.permissions = {
+												canCreateClubs: false,
+												canManageClubs: true,
+												canCreateElections: false,
+												canVoteElections: true,
+												canPostNews: false,
+												canViewNews: true,
+												canWriteComplaints: true,
+												canResolveComplaints: false,
+												canResolveAcademicComplaints: false,
+												canUploadDocuments: false,
+												canJoinClubs: false
+											};
+											break;
+										case 'academic_affairs':
+											this.permissions = {
+												canCreateClubs: false,
+												canManageClubs: false,
+												canCreateElections: false,
+												canVoteElections: true,
+												canPostNews: false,
+												canViewNews: true,
+												canWriteComplaints: true,
+												canResolveComplaints: false,
+												canResolveAcademicComplaints: true,
+												canUploadDocuments: true,
+												canJoinClubs: true
+											};
+											break;
+										default:
+											this.permissions = {
+												canCreateClubs: false,
+												canManageClubs: false,
+												canCreateElections: false,
+												canVoteElections: true,
+												canPostNews: false,
+												canViewNews: true,
+												canWriteComplaints: true,
+												canResolveComplaints: false,
+												canResolveAcademicComplaints: false,
+												canUploadDocuments: false,
+												canJoinClubs: true
+											};
+									}
+								}
 							};
+
+							// Set permissions for mock user
+							mockUser.setRolePermissions();
 
 							req.user = mockUser;
 							return next();
@@ -69,6 +136,12 @@ const protect = async (req, res, next) => {
 					success: false,
 					message: "Account has been deactivated",
 				});
+			}
+
+			// Ensure permissions are set based on role
+			if (!req.user.permissions || Object.keys(req.user.permissions).length === 0) {
+				req.user.setRolePermissions();
+				await req.user.save();
 			}
 
 			next();

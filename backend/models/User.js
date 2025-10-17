@@ -60,6 +60,20 @@ const userSchema = new mongoose.Schema(
 		enum: ["student", "admin", "club_admin", "academic_affairs", "super_admin", "president_admin"],
 		default: "student",
 	},
+	// Role-specific permissions
+	permissions: {
+		canCreateClubs: { type: Boolean, default: false },
+		canManageClubs: { type: Boolean, default: false },
+		canCreateElections: { type: Boolean, default: false },
+		canVoteElections: { type: Boolean, default: true },
+		canPostNews: { type: Boolean, default: false },
+		canViewNews: { type: Boolean, default: true },
+		canWriteComplaints: { type: Boolean, default: true },
+		canResolveComplaints: { type: Boolean, default: false },
+		canResolveAcademicComplaints: { type: Boolean, default: false },
+		canUploadDocuments: { type: Boolean, default: false },
+		canJoinClubs: { type: Boolean, default: true }
+	},
 		isLocked: {
 			type: Boolean,
 			default: false,
@@ -128,17 +142,109 @@ const userSchema = new mongoose.Schema(
 	}
 );
 
-// Pre-save middleware to hash password
+// Pre-save middleware to hash password and set role-based permissions
 userSchema.pre("save", async function (next) {
-	if (!this.isModified("password")) return next();
-	try {
-		const salt = await bcrypt.genSalt(12);
-		this.password = await bcrypt.hash(this.password, salt);
-		next();
-	} catch (error) {
-		next(error);
+	// Hash password if modified
+	if (this.isModified("password")) {
+		try {
+			const salt = await bcrypt.genSalt(12);
+			this.password = await bcrypt.hash(this.password, salt);
+		} catch (error) {
+			return next(error);
+		}
 	}
+
+	// Set permissions based on role
+	if (this.isModified("role") || this.isNew) {
+		this.setRolePermissions();
+	}
+
+	next();
 });
+
+// Method to set permissions based on role
+userSchema.methods.setRolePermissions = function() {
+	switch(this.role) {
+		case 'president_admin':
+			this.permissions = {
+				canCreateClubs: true,
+				canManageClubs: false, // Can create but not manage
+				canCreateElections: true,
+				canVoteElections: false, // Admins typically don't vote
+				canPostNews: true,
+				canViewNews: true,
+				canWriteComplaints: false,
+				canResolveComplaints: true,
+				canResolveAcademicComplaints: false,
+				canUploadDocuments: true,
+				canJoinClubs: false
+			};
+			break;
+		case 'club_admin':
+			this.permissions = {
+				canCreateClubs: false,
+				canManageClubs: true, // Can manage clubs created by president
+				canCreateElections: false,
+				canVoteElections: true,
+				canPostNews: false,
+				canViewNews: true,
+				canWriteComplaints: true,
+				canResolveComplaints: false,
+				canResolveAcademicComplaints: false,
+				canUploadDocuments: false,
+				canJoinClubs: false
+			};
+			break;
+		case 'academic_affairs':
+			this.permissions = {
+				canCreateClubs: false,
+				canManageClubs: false,
+				canCreateElections: false,
+				canVoteElections: true,
+				canPostNews: false,
+				canViewNews: true,
+				canWriteComplaints: true,
+				canResolveComplaints: false,
+				canResolveAcademicComplaints: true, // Can resolve academic complaints only
+				canUploadDocuments: true, // Can add documents to complaints
+				canJoinClubs: true
+			};
+			break;
+		case 'student':
+		default:
+			this.permissions = {
+				canCreateClubs: false,
+				canManageClubs: false,
+				canCreateElections: false,
+				canVoteElections: true,
+				canPostNews: false,
+				canViewNews: true,
+				canWriteComplaints: true,
+				canResolveComplaints: false,
+				canResolveAcademicComplaints: false,
+				canUploadDocuments: false,
+				canJoinClubs: true
+			};
+			break;
+		case 'admin':
+		case 'super_admin':
+			// Full permissions for main admin roles
+			this.permissions = {
+				canCreateClubs: true,
+				canManageClubs: true,
+				canCreateElections: true,
+				canVoteElections: false,
+				canPostNews: true,
+				canViewNews: true,
+				canWriteComplaints: false,
+				canResolveComplaints: true,
+				canResolveAcademicComplaints: true,
+				canUploadDocuments: true,
+				canJoinClubs: false
+			};
+			break;
+	}
+};
 
 // Method to match password
 userSchema.methods.matchPassword = async function (enteredPassword) {

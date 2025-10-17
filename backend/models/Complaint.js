@@ -56,7 +56,15 @@ const complaintSchema = new mongoose.Schema(
 				"facilities",
 				"disciplinary",
 				"general",
+				"club_related",
+				"election_related"
 			],
+		},
+		complaintType: {
+			type: String,
+			enum: ["general", "academic"],
+			default: "general",
+			required: true
 		},
 		priority: {
 			type: String,
@@ -76,6 +84,14 @@ const complaintSchema = new mongoose.Schema(
 		assignedTo: {
 			type: mongoose.Schema.Types.ObjectId,
 			ref: "User",
+		},
+		resolvedBy: {
+			type: mongoose.Schema.Types.ObjectId,
+			ref: "User"
+		},
+		resolutionType: {
+			type: String,
+			enum: ["president_admin_resolved", "academic_affairs_resolved", "admin_resolved"],
 		},
 		branch: {
 			type: String,
@@ -120,6 +136,35 @@ const complaintSchema = new mongoose.Schema(
 			max: 5,
 		},
 		satisfactionFeedback: String,
+		documents: [{
+			filename: String,
+			originalname: String,
+			mimetype: String,
+			size: Number,
+			url: String,
+			uploadedBy: {
+				type: mongoose.Schema.Types.ObjectId,
+				ref: "User"
+			},
+			uploadedAt: {
+				type: Date,
+				default: Date.now
+			},
+			documentType: {
+				type: String,
+				enum: ["evidence", "resolution_document", "additional_info"],
+				default: "additional_info"
+			}
+		}],
+		resolutionNotes: {
+			type: String,
+			trim: true,
+			maxlength: [1000, "Resolution notes cannot be more than 1000 characters"]
+		},
+		canBeResolvedBy: [{
+			type: String,
+			enum: ["president_admin", "academic_affairs", "admin", "super_admin"]
+		}],
 	},
 	{
 		timestamps: true,
@@ -133,11 +178,21 @@ complaintSchema.index({ category: 1 });
 complaintSchema.index({ caseId: 1 });
 complaintSchema.index({ createdAt: -1 });
 
-// Generate case ID before saving
+// Generate case ID before saving and set resolution permissions
 complaintSchema.pre("save", function (next) {
 	if (!this.caseId) {
 		this.caseId = generateCaseId();
 	}
+
+	// Set who can resolve based on complaint type
+	if (this.isNew || this.isModified('complaintType')) {
+		if (this.complaintType === 'academic') {
+			this.canBeResolvedBy = ['academic_affairs', 'admin', 'super_admin'];
+		} else {
+			this.canBeResolvedBy = ['president_admin', 'admin', 'super_admin'];
+		}
+	}
+
 	next();
 });
 
@@ -153,5 +208,30 @@ complaintSchema.pre("save", function (next) {
 	}
 	next();
 });
+
+// Method to check if user can resolve this complaint
+complaintSchema.methods.canUserResolve = function(userRole) {
+	return this.canBeResolvedBy.includes(userRole);
+};
+
+// Method to add document to complaint
+complaintSchema.methods.addDocument = function(document, uploadedBy) {
+	this.documents.push({
+		...document,
+		uploadedBy: uploadedBy,
+		uploadedAt: new Date()
+	});
+	return this.save();
+};
+
+// Static method to get complaints by type
+complaintSchema.statics.getComplaintsByType = function(type) {
+	return this.find({ complaintType: type });
+};
+
+// Static method to get complaints that can be resolved by specific role
+complaintSchema.statics.getComplaintsForRole = function(role) {
+	return this.find({ canBeResolvedBy: role, status: { $nin: ['resolved', 'closed'] } });
+};
 
 module.exports = mongoose.model("Complaint", complaintSchema);

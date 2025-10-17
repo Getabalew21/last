@@ -20,12 +20,16 @@ router.get('/', protect, async (req, res) => {
     // Build query
     let query = {};
     
-    // Non-admin users can only see their own complaints
-    if (!req.user.isAdmin && !req.user.role === 'admin') {
-      // For mock users, don't filter by submittedBy since they won't have real ObjectIds
-      if (req.user.id && !req.user.id.toString().includes('admin_') && 
-          !req.user.id.toString().includes('student_') && 
-          !req.user.id.toString().includes('google_')) {
+    // Role-based filtering for complaints
+    if (!['admin', 'super_admin'].includes(req.user.role)) {
+      if (req.user.role === 'academic_affairs') {
+        // Academic affairs can only see academic complaints
+        query.complaintType = 'academic';
+      } else if (req.user.role === 'president_admin') {
+        // President admin can only see general complaints
+        query.complaintType = 'general';
+      } else {
+        // Regular users (students, club_admin) can only see their own complaints
         query.submittedBy = req.user.id;
       }
     }
@@ -87,8 +91,13 @@ router.get('/:id', protect, async (req, res) => {
       });
     }
 
-    // Check if user can access this complaint
-    if (!req.user.isAdmin && !req.user.role === 'admin' && complaint.submittedBy && complaint.submittedBy._id.toString() !== req.user.id) {
+    // Check if user can access this complaint based on role
+    const canView = complaint.submittedBy && complaint.submittedBy._id.toString() === req.user.id ||
+                   ['admin', 'super_admin'].includes(req.user.role) ||
+                   (req.user.role === 'president_admin' && complaint.complaintType === 'general') ||
+                   (req.user.role === 'academic_affairs' && complaint.complaintType === 'academic');
+
+    if (!canView) {
       return res.status(403).json({
         success: false,
         message: 'Not authorized to access this complaint'
@@ -113,7 +122,15 @@ router.get('/:id', protect, async (req, res) => {
 // @access  Private
 router.post('/', protect, validateComplaint, async (req, res) => {
   try {
-    const { title, description, category, priority, branch } = req.body;
+    // Check if user can write complaints
+    if (!req.user.permissions || !req.user.permissions.canWriteComplaints) {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to write complaints'
+      });
+    }
+
+    const { title, description, category, priority, branch, complaintType } = req.body;
 
     const complaint = await Complaint.create({
       title,
@@ -121,6 +138,7 @@ router.post('/', protect, validateComplaint, async (req, res) => {
       category,
       priority: priority || 'medium',
       branch: branch || category,
+      complaintType: complaintType || 'general',
       submittedBy: req.user._id || req.user.id
     });
 
@@ -143,7 +161,7 @@ router.post('/', protect, validateComplaint, async (req, res) => {
 // @desc    Update complaint status
 // @route   PATCH /api/complaints/:id/status
 // @access  Private/Admin
-router.patch('/:id/status', protect, adminOnly, async (req, res) => {
+router.patch('/:id/status', protect, authorize(['admin', 'super_admin', 'president_admin', 'academic_affairs']), async (req, res) => {
   try {
     const { status } = req.body;
 
@@ -166,6 +184,18 @@ router.patch('/:id/status', protect, adminOnly, async (req, res) => {
       return res.status(404).json({
         success: false,
         message: 'Complaint not found'
+      });
+    }
+
+    // Check if user can manage this complaint type
+    const canManage = ['admin', 'super_admin'].includes(req.user.role) ||
+                     (req.user.role === 'president_admin' && complaint.complaintType === 'general') ||
+                     (req.user.role === 'academic_affairs' && complaint.complaintType === 'academic');
+
+    if (!canManage) {
+      return res.status(403).json({
+        success: false,
+        message: 'Not authorized to update this complaint'
       });
     }
 
@@ -195,7 +225,7 @@ router.patch('/:id/status', protect, adminOnly, async (req, res) => {
 // @desc    Add response to complaint
 // @route   POST /api/complaints/:id/responses
 // @access  Private/Admin
-router.post('/:id/responses', protect, adminOnly, async (req, res) => {
+router.post('/:id/responses', protect, authorize(['admin', 'super_admin', 'president_admin', 'academic_affairs']), async (req, res) => {
   try {
     const { message } = req.body;
 
@@ -218,6 +248,18 @@ router.post('/:id/responses', protect, adminOnly, async (req, res) => {
       return res.status(404).json({
         success: false,
         message: 'Complaint not found'
+      });
+    }
+
+    // Check if user can respond to this complaint type
+    const canRespond = ['admin', 'super_admin'].includes(req.user.role) ||
+                      (req.user.role === 'president_admin' && complaint.complaintType === 'general') ||
+                      (req.user.role === 'academic_affairs' && complaint.complaintType === 'academic');
+
+    if (!canRespond) {
+      return res.status(403).json({
+        success: false,
+        message: 'Not authorized to respond to this complaint'
       });
     }
 
@@ -398,5 +440,136 @@ router.delete('/:id', protect, adminOnly, async (req, res) => {
     });
   }
 });
+
+// @desc    Get complaints by type (for role-based filtering)
+// @route   GET /api/complaints/type/:type
+// @access  Private (Admin, President Admin, Academic Affairs)
+router.get('/type/:type',
+  protect,
+  authorize(['admin', 'super_admin', 'president_admin', 'academic_affairs']),
+  async (req, res) => {
+    try {
+      const { type } = req.params;
+      const { status, page = 1, limit = 10 } = req.query;
+
+      if (!['general', 'academic'].includes(type)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid complaint type'
+        });
+      }
+
+      // Check authorization for the complaint type
+      if (type === 'academic' && req.user.role === 'president_admin') {
+        return res.status(403).json({
+          success: false,
+          message: 'President admin cannot access academic complaints'
+        });
+      }
+
+      if (type === 'general' && req.user.role === 'academic_affairs') {
+        return res.status(403).json({
+          success: false,
+          message: 'Academic affairs cannot access general complaints'
+        });
+      }
+
+      const skip = (page - 1) * limit;
+      let filter = { complaintType: type };
+      if (status) filter.status = status;
+
+      const complaints = await Complaint.find(filter)
+        .populate('submittedBy', 'name username department year')
+        .populate('assignedTo', 'name role')
+        .populate('resolvedBy', 'name role')
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(parseInt(limit));
+
+      const total = await Complaint.countDocuments(filter);
+
+      res.status(200).json({
+        success: true,
+        count: complaints.length,
+        total,
+        currentPage: parseInt(page),
+        totalPages: Math.ceil(total / limit),
+        data: complaints
+      });
+    } catch (error) {
+      res.status(500).json({
+        success: false,
+        message: 'Server error',
+        error: error.message
+      });
+    }
+  }
+);
+
+// @desc    Resolve complaint with role-based resolution tracking
+// @route   PUT /api/complaints/:id/resolve
+// @access  Private (Admin, President Admin, Academic Affairs)
+router.put('/:id/resolve',
+  protect,
+  authorize(['admin', 'super_admin', 'president_admin', 'academic_affairs']),
+  async (req, res) => {
+    try {
+      const { resolutionNotes } = req.body;
+      
+      const complaint = await Complaint.findById(req.params.id);
+
+      if (!complaint) {
+        return res.status(404).json({
+          success: false,
+          message: 'Complaint not found'
+        });
+      }
+
+      // Check if user can resolve this complaint
+      const canResolve = complaint.canUserResolve ? complaint.canUserResolve(req.user.role) : (
+        ['admin', 'super_admin'].includes(req.user.role) ||
+        (req.user.role === 'president_admin' && complaint.complaintType === 'general') ||
+        (req.user.role === 'academic_affairs' && complaint.complaintType === 'academic')
+      );
+
+      if (!canResolve) {
+        return res.status(403).json({
+          success: false,
+          message: 'You are not authorized to resolve this complaint'
+        });
+      }
+
+      complaint.status = 'resolved';
+      complaint.resolvedBy = req.user.id;
+      complaint.resolvedAt = new Date();
+      complaint.resolutionNotes = resolutionNotes || '';
+      
+      if (req.user.role === 'academic_affairs') {
+        complaint.resolutionType = 'academic_affairs_resolved';
+      } else if (req.user.role === 'president_admin') {
+        complaint.resolutionType = 'president_admin_resolved';
+      } else {
+        complaint.resolutionType = 'admin_resolved';
+      }
+
+      await complaint.save();
+
+      const updatedComplaint = await Complaint.findById(complaint._id)
+        .populate('resolvedBy', 'name role');
+
+      res.status(200).json({
+        success: true,
+        message: 'Complaint resolved successfully',
+        complaint: updatedComplaint
+      });
+    } catch (error) {
+      res.status(500).json({
+        success: false,
+        message: 'Server error',
+        error: error.message
+      });
+    }
+  }
+);
 
 module.exports = router;
